@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect project type
+        id: detect
+        shell: bash
+        run: |
+          if [ -f package.json ]; then
+            echo "lang=node" >> $GITHUB_OUTPUT
+          elif [ -f requirements.txt ]; then
+            echo "lang=python" >> $GITHUB_OUTPUT
+          elif [ -f ci.sh ]; then
+            echo "lang=script" >> $GITHUB_OUTPUT
+          else
+            echo "lang=unknown" >> $GITHUB_OUTPUT
+          fi
+
+      # Node.js workflow (runs only when package.json is present)
+      - name: Setup Node.js
+        if: steps.detect.outputs.lang == 'node'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+
+      - name: Install Node dependencies
+        if: steps.detect.outputs.lang == 'node'
+        run: npm ci
+
+      - name: Run Node tests
+        if: steps.detect.outputs.lang == 'node'
+        run: npm test
+
+      # Python workflow (runs only when requirements.txt is present)
+      - name: Set up Python
+        if: steps.detect.outputs.lang == 'python'
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        if: steps.detect.outputs.lang == 'python'
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Run Python tests
+        if: steps.detect.outputs.lang == 'python'
+        run: |
+          if command -v pytest >/dev/null 2>&1; then
+            pytest -q
+          else
+            echo "No pytest found — add pytest or adjust this step."
+          fi
+
+      # Script fallback
+      - name: Run ci.sh
+        if: steps.detect.outputs.lang == 'script'
+        run: |
+          chmod +x ./ci.sh
+          ./ci.sh
+
+      - name: No recognized project type
+        if: steps.detect.outputs.lang == 'unknown'
+        run: |
+          echo "No package.json, requirements.txt, or ci.sh detected."
+          echo "Edit .github/workflows/ci.yml to add appropriate build/test steps."
+          exit 0
